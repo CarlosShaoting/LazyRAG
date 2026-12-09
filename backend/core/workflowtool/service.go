@@ -67,6 +67,7 @@ type Result struct {
 	// Internal Core-to-Chat transport and durable receipt fields, stripped before delivery.
 	Publications []executor.Artifact `json:"publications,omitempty"`
 	Published    bool                `json:"published,omitempty"`
+	NativeBridge bool                `json:"native_bridge,omitempty"`
 }
 
 // ToolAdapter is an audited server implementation selected by the pinned contract.
@@ -342,7 +343,7 @@ func (s *Service) Call(ctx context.Context, owner, sessionID, attemptID string, 
 func (s *Service) deliver(ctx context.Context, owner, sessionID, attemptID string, input CallInput, result Result) (Result, error) {
 	// Check again at delivery, including replay, because the handle can be
 	// revoked while the provider is running or while a receipt is being read.
-	_, _, err := executor.AuthorizeExternalToolCall(ctx, s.DB, owner, sessionID, attemptID, input.ExecutionHandle, input.ToolName)
+	contract, declared, err := executor.AuthorizeExternalToolCall(ctx, s.DB, owner, sessionID, attemptID, input.ExecutionHandle, input.ToolName)
 	if err != nil {
 		var denied *controlstore.Error
 		if errors.As(err, &denied) || errors.Is(err, workflowstore.ErrPermissionDenied) || errors.Is(err, workflowstore.ErrNotFound) {
@@ -353,7 +354,14 @@ func (s *Service) deliver(ctx context.Context, owner, sessionID, attemptID strin
 	if len(result.Publications) > 0 {
 		return s.publishToolResult(ctx, owner, sessionID, attemptID, input)
 	}
-	result.Published = false
+	if result.NativeBridge || result.Published {
+		result.NativeBridge, result.Published = false, false
+		return result, nil
+	}
+	if step, _ := imagePublisher(input.ToolName); step != "" && declared.Source == "package" && result.Error == nil {
+		contract.ExecutionHandle = input.ExecutionHandle
+		return s.publishImageResult(ctx, contract, input.ToolName, result)
+	}
 	return result, nil
 }
 
@@ -438,6 +446,13 @@ func (s *Service) packageRequest(ctx context.Context, contract executor.AttemptC
 	}
 	if operation == "call" {
 		payload["tool_name"], payload["arguments"] = name, arguments
+		if step, _ := imagePublisher(name); bridge == nil && step != "" {
+			trusted, err := imagePublisherContext(contract, name)
+			if err != nil {
+				return err
+			}
+			ctx = context.WithValue(ctx, trustedContextKey{}, trusted)
+		}
 		if trusted, ok := ctx.Value(trustedContextKey{}).(map[string]any); ok {
 			payload["trusted_context"] = trusted
 		}
@@ -501,7 +516,8 @@ func (s *Service) packageRequest(ctx context.Context, contract executor.AttemptC
 		return errors.New("invalid workflow tool response")
 	}
 	if result, ok := output.(*Result); ok {
-		result.Published = false // Only Core can acknowledge publication.
+		result.Published = false            // Only Core can acknowledge publication.
+		result.NativeBridge = bridge != nil // Never trust the response to grant bridge authority.
 		if bridge == nil && len(result.Publications) != 0 {
 			return errors.New("untrusted package returned native publications")
 		}

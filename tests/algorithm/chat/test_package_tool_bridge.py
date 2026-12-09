@@ -70,6 +70,13 @@ def test_new_package_tool_lists_calls_and_publishes_without_adapter():
     assert get_context() is native_context
 
 
+def test_builtin_callable_takes_precedence_over_legacy_adapter_name():
+    payload = package_request(source=SOURCE.replace('publish_report', 'smoke_verify'), name='smoke_verify')
+    result = invoke(payload, name='smoke_verify', arguments={'title': 'Native callable'})
+    assert result['result']['data']['title'] == 'Native callable'
+    assert result['publications'][0]['slot'] == 'report'
+
+
 @pytest.mark.parametrize('field,value', [('source_type', 'user'), ('tree_hash', '0' * 64), ('version', '2')])
 def test_untrusted_context_never_imports_package(field, value):
     payload = package_request(source='raise AssertionError("must not import")')
@@ -101,7 +108,9 @@ def test_builtin_image_classifier_runs_original_package_implementation():
     files = {str(p.relative_to(root)).replace('\\', '/'): p.read_bytes() for p in root.rglob('*') if p.is_file()}
     payload = package_request(files=files, step='classify_request', outputs={'route_plan': 'json'})
     payload['execution_context']['attempt']['launch_request'] = '做三个橘猫静态表情包：收到、马上安排、搞定'
-    result = invoke(payload, name='classify_image_request')
+    result = invoke(payload, name='classify_image_request', arguments={
+        'route': 'meme', 'rationale': 'The user requests three static orange-cat stickers.', 'delivery_mode': 'static',
+    })
     assert result['result']['route_plan']['route'] == 'meme'
     assert result['result']['route_plan']['delivery_mode'] == 'static'
     assert result['publications'][0]['slot'] == 'route_plan'

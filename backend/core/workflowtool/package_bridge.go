@@ -122,7 +122,7 @@ func (s *Service) publishToolResult(ctx context.Context, owner, sessionID, attem
 		removeFiles()
 		return Result{}, err
 	}
-	delivered.Publications, delivered.Published = nil, false
+	delivered.Publications, delivered.Published, delivered.NativeBridge = nil, false, false
 	return delivered, nil
 }
 

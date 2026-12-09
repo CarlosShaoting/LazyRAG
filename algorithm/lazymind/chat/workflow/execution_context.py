@@ -228,6 +228,7 @@ def workflow_execution_params(context, inputs, params=None):
     result.update({
         'remote_inputs': inputs, 'remote_input_bindings': context.get('inputs') or {},
         'remote_input_types': context.get('declared_input_types') or {},
+        'remote_prior_outputs': dict(context.get('prior_outputs') or {}),
         'remote_input_transports': transports,
         'remote_input_value_slots': sorted(key for key, value in transports.items()
                                            if value in {'value', 'reference'}),

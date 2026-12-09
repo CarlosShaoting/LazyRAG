@@ -80,7 +80,7 @@ func TestBuiltinToolBridgeContextAndAtomicReplay(t *testing.T) {
 		if err != nil || result.Error != nil {
 			t.Fatalf("call failed: %+v %v", result, err)
 		}
-		if result.Publications != nil || result.Published {
+		if result.Publications != nil || result.Published || result.NativeBridge {
 			t.Fatal("internal transport exposed")
 		}
 	}
@@ -100,6 +100,45 @@ func TestBuiltinToolBridgeContextAndAtomicReplay(t *testing.T) {
 	}
 	if len(artifacts) != 2 || *artifacts[1].ArtifactSeq != 2 {
 		t.Fatalf("new calls collided: %+v", artifacts)
+	}
+}
+
+func TestBuiltinToolBridgeDoesNotUseLegacyImageContextOrReplayPublisher(t *testing.T) {
+	var calls atomic.Int32
+	s, input := builtinToolFixture(t, func(request *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		var payload map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload["trusted_context"] != nil || payload["execution_context"] == nil {
+			t.Fatalf("builtin used legacy image context: %+v", payload)
+		}
+		return toolResponse(`{"result":{"status":"ok"},"publications":[{"slot":"report","content_type":"json","value":{"data":1}}]}`), nil
+	})
+	var revision orm.WorkflowRevision
+	if err := s.DB.First(&revision, "id = ?", "pinned-revision").Error; err != nil {
+		t.Fatal(err)
+	}
+	var graph graphengine.CompiledStateGraph
+	if err := json.Unmarshal(revision.CompiledGraph, &graph); err != nil {
+		t.Fatal(err)
+	}
+	node := graph.Nodes["write"]
+	node.Execution.Tools = []graphengine.ExecutionTool{{Name: "classify_image_request", Source: "package"}}
+	graph.Nodes["write"] = node
+	if err := s.DB.Model(&revision).Update("compiled_graph", graph.JSON()).Error; err != nil {
+		t.Fatal(err)
+	}
+	input.ToolName = "classify_image_request"
+	for range 2 {
+		result, err := s.Call(t.Context(), "owner", "run", "attempt", input)
+		if err != nil || result.Error != nil || result.NativeBridge {
+			t.Fatalf("native call or replay failed: %+v %v", result, err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatal("receipt replay executed the tool again")
 	}
 }
 

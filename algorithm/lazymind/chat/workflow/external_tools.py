@@ -16,6 +16,7 @@ import yaml
 
 from . import external_pdf_tools, external_ppt_tools, smoke_tools
 from . import paper_tools as paper_adapter
+from . import external_image_tools as image_adapter
 from .paper_tools import PAPER_BINDING
 from .external_ppt_tools import ExternalToolError
 from .external_tool_context import external_package_scope
@@ -55,6 +56,11 @@ _REGISTRY['ppt_build_native_text'] = (
 )
 
 MAX_PACKAGE_BYTES = 64 * 1024 * 1024
+
+_REGISTRY.update({
+    name: ('scripts/external_image_tools.py', image_adapter.IMAGE_BINDING, getattr(image_adapter, name))
+    for name in image_adapter.TOOL_STEPS
+})
 
 SMOKE_BINDING = '''"""Shared deterministic tools for the Workflow smoke test."""
 from lazymind.chat.workflow.smoke_tools import smoke_generate, smoke_update, smoke_verify
@@ -158,9 +164,9 @@ def _selected(request: ExternalToolRequest, *, listing: bool = False, files=None
         name = tool.get('name')
         if not isinstance(name, str):
             raise ExternalToolError('INVALID_PACKAGE', 'Invalid external tool name.')
-        # Existing protocol adapters retain their compatibility contracts. New
-        # builtin tools load directly from the same pinned package as native runs.
-        if builtin and name not in _REGISTRY and name not in paper_adapter.TOOL_NAMES:
+        # Builtin tools load the native callable even if a legacy adapter uses
+        # the same name. Paper candidate receipts retain their signed protocol.
+        if builtin and name not in paper_adapter.TOOL_NAMES:
             if name not in owners or owners[name] not in files:
                 raise ExternalToolError('TOOL_NOT_ALLOWED', 'The package tool has no declared implementation.')
             if listing or name == getattr(request, 'tool_name', None):
@@ -235,9 +241,11 @@ def call_external_tool(request: ExternalToolCallRequest) -> dict[str, Any]:
                                 + detail + '. Correct these fields and call again.', public=True) from exc
     if request.tool_name in paper_adapter.TOOL_NAMES:
         return paper_adapter.call(request, function, arguments)
-    if request.execution_context is not None and request.tool_name not in _REGISTRY:
+    if request.execution_context is not None:
         from .package_tool_bridge import call_package_tool
         return call_package_tool(request, function, arguments, files)
+    if request.tool_name in image_adapter.TOOL_STEPS:
+        return image_adapter.call(request, function, arguments)
     with external_package_scope(files):
         try:
             return {'result': function(**arguments)}
