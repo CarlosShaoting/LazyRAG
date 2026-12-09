@@ -39,6 +39,11 @@
     "path": "workflows/academic_research_pipeline",
     "updated_at": "2026-12-02T16:40:31+08:00"
   },
+  "b6ed29d3a39c1c44204182997e0b7a88a6eba58c2ea24bfeee057fb412e53012": {
+    "commit": "5a48afcfa36a8b38d670a012fe4f4218730f9b6e",
+    "path": "workflows/image-workflow-v2",
+    "updated_at": "2026-12-09T15:58:11+08:00"
+  },
   "c180309d804e1a43a5ef27cad362e572dc7214e353bc03a9520e79e24b9eba97": {
     "commit": "3b2fa99c203e2c101d50457cf0a48bff292e738a",
     "path": "workflows/test-workflow",
@@ -63,10 +68,5 @@
     "commit": "b1cc4bef8c81410755ae6109d69161ade3e17a4e",
     "path": "workflows/paper_expansion",
     "updated_at": "2026-12-02T16:40:31+08:00"
-  },
-  "fa688c3b6a0508668d9d1df6a2d2cc0b1c82ff31754c3a1cc5256a6b51ac8afd": {
-    "commit": "f75c93a72a21a0c11c22be8e91ba5659f110bd8a",
-    "path": "workflows/image-workflow-v2",
-    "updated_at": "2026-12-01T15:34:25+08:00"
   }
 }
