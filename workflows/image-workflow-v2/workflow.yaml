@@ -35,7 +35,9 @@ runtime:
       without fabricating output.
     steps:
       classify_request:
-        tools: []
+        tools:
+        - name: classify_image_request
+          source: package
       ordinary_prepare:
         tools:
         - name: knowledge_list_documents
@@ -58,6 +60,8 @@ runtime:
           source: global
       meme_brief:
         tools:
+        - name: save_validated_meme_brief
+          source: package
         - name: knowledge_list_documents
           source: package
         - name: knowledge_read_document

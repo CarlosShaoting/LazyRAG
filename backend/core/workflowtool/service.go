@@ -64,6 +64,9 @@ func (e *ToolError) Error() string { return e.Code + ": " + e.Message }
 type Result struct {
 	Result any        `json:"result,omitempty"`
 	Error  *ToolError `json:"error,omitempty"`
+	// Internal Core-to-Chat transport and durable receipt fields, stripped before delivery.
+	Publications []executor.Artifact `json:"publications,omitempty"`
+	Published    bool                `json:"published,omitempty"`
 }
 
 // ToolAdapter is an audited server implementation selected by the pinned contract.
@@ -347,6 +350,10 @@ func (s *Service) deliver(ctx context.Context, owner, sessionID, attemptID strin
 		}
 		return Result{}, &ToolError{Code: "TOOL_DELIVERY_UNAVAILABLE", Message: "The tool outcome is saved. Retry the same command to check execution authorization and retrieve it.", Retryable: true}
 	}
+	if len(result.Publications) > 0 {
+		return s.publishToolResult(ctx, owner, sessionID, attemptID, input)
+	}
+	result.Published = false
 	return result, nil
 }
 
@@ -412,7 +419,7 @@ func (s *Service) packageFiles(ctx context.Context, revisionID string) (map[stri
 
 func (s *Service) packageRequest(ctx context.Context, contract executor.AttemptContext, operation, name string, arguments map[string]any, output any) error {
 	var revision orm.WorkflowRevision
-	if err := s.DB.WithContext(ctx).Select("id", "plugin_resource_id", "tree_hash").
+	if err := s.DB.WithContext(ctx).Select("id", "plugin_resource_id", "tree_hash", "created_by").
 		Where("id = ?", contract.WorkflowRevision).First(&revision).Error; err != nil {
 		return err
 	}
@@ -422,6 +429,13 @@ func (s *Service) packageRequest(ctx context.Context, contract executor.AttemptC
 	}
 	payload := map[string]any{"workflow_id": revision.WorkflowResourceID, "revision_id": revision.ID, "tree_hash": revision.TreeHash,
 		"step_id": contract.StepID, "package": map[string]any{"files": files, "tree_hash": revision.TreeHash}}
+	bridge, err := s.builtinExecutionContext(ctx, revision, contract, operation == "call")
+	if err != nil {
+		return err
+	}
+	if bridge != nil {
+		payload["execution_context"] = bridge
+	}
 	if operation == "call" {
 		payload["tool_name"], payload["arguments"] = name, arguments
 		if trusted, ok := ctx.Value(trustedContextKey{}).(map[string]any); ok {
@@ -485,6 +499,12 @@ func (s *Service) packageRequest(ctx context.Context, contract executor.AttemptC
 	}
 	if err := json.Unmarshal(raw, output); err != nil {
 		return errors.New("invalid workflow tool response")
+	}
+	if result, ok := output.(*Result); ok {
+		result.Published = false // Only Core can acknowledge publication.
+		if bridge == nil && len(result.Publications) != 0 {
+			return errors.New("untrusted package returned native publications")
+		}
 	}
 	return nil
 }
